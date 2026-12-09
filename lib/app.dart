@@ -1,3 +1,4 @@
+import 'package:classmark/features/roster/roster_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,10 +10,18 @@ class ClassMarkApp extends ConsumerWidget {
     return MaterialApp(
       title: 'ClassMark',
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: Scaffold(
-        appBar: AppBar(title: const Text('Classes')),
-        body: const Center(child: Text('Classes')),
-      ),
+      home: const ClassesScreen(),
+      onGenerateRoute: (settings) {
+        if (settings.name == '/students') {
+          final args = settings.arguments as (String, String);
+          return MaterialPageRoute(
+            settings: settings,
+            builder: (_) =>
+                StudentsScreen(classId: args.$1, className: args.$2),
+          );
+        }
+        return null;
+      },
     );
   }
 }

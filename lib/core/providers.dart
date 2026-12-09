@@ -1,0 +1,23 @@
+import 'package:classmark/core/database/app_database.dart';
+import 'package:classmark/core/settings/settings_repository.dart';
+import 'package:classmark/features/roster/import_service.dart';
+import 'package:classmark/features/roster/roster_repository.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Overridden in `main()` with the on-device database; tests override with
+/// an in-memory database.
+final appDatabaseProvider = Provider<AppDatabase>(
+  (ref) => throw UnimplementedError('appDatabaseProvider must be overridden'),
+);
+
+final rosterRepositoryProvider = Provider<RosterRepository>(
+  (ref) => RosterRepository(ref.watch(appDatabaseProvider)),
+);
+
+final settingsRepositoryProvider = Provider<SettingsRepository>(
+  (ref) => SettingsRepository(ref.watch(appDatabaseProvider)),
+);
+
+final importServiceProvider = Provider<ImportService>(
+  (ref) => ImportService(ref.watch(rosterRepositoryProvider)),
+);

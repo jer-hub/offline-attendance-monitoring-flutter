@@ -47,6 +47,7 @@ dependencies:
   image_picker: ^1.2.4
   uuid: ^4.7.0
   intl: ^0.20.3
+  path: ^1.9.1
 
 dev_dependencies:
   flutter_test:

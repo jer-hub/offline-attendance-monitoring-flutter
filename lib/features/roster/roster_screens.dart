@@ -1,0 +1,446 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:classmark/core/models/domain.dart';
+import 'package:classmark/core/providers.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
+
+import 'roster_repository.dart';
+
+String studentInitials(String fullName) {
+  final parts = fullName.trim().split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return '?';
+  if (parts.length == 1) return parts.first[0].toUpperCase();
+  return (parts.first[0] + parts.last[0]).toUpperCase();
+}
+
+class StudentAvatar extends StatelessWidget {
+  final Student student;
+  const StudentAvatar({super.key, required this.student});
+
+  @override
+  Widget build(BuildContext context) {
+    final path = student.photoPath;
+    if (path != null && path.isNotEmpty && File(path).existsSync()) {
+      return CircleAvatar(backgroundImage: FileImage(File(path)));
+    }
+    return CircleAvatar(child: Text(studentInitials(student.fullName)));
+  }
+}
+
+class ClassesScreen extends ConsumerStatefulWidget {
+  const ClassesScreen({super.key});
+
+  @override
+  ConsumerState<ClassesScreen> createState() => _ClassesScreenState();
+}
+
+class _ClassesScreenState extends ConsumerState<ClassesScreen> {
+  // Cache the stream: creating a Drift watch stream in build() makes
+  // StreamBuilder resubscribe on every emission and rebuild forever.
+  late final Stream<List<SchoolClass>> _stream;
+
+  @override
+  void initState() {
+    super.initState();
+    _stream = ref.read(rosterRepositoryProvider).watchClasses();
+  }
+
+  Future<void> _createClassDialog(
+      BuildContext context, WidgetRef ref) async {
+    final nameCtrl = TextEditingController();
+    final yearCtrl = TextEditingController();
+    final repo = ref.read(rosterRepositoryProvider);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('New class'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Class name'),
+            ),
+            TextField(
+              controller: yearCtrl,
+              decoration: const InputDecoration(
+                  labelText: 'School year (optional)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Create')),
+        ],
+      ),
+    );
+    if (ok != true || nameCtrl.text.trim().isEmpty) return;
+    await repo.createClass(
+        name: nameCtrl.text, schoolYear: yearCtrl.text.trim());
+  }
+
+  Future<void> _deleteClass(
+      BuildContext context, WidgetRef ref, SchoolClass c) async {
+    final repo = ref.read(rosterRepositoryProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await repo.deleteClass(c.id);
+    } on StateError {
+      messenger.showSnackBar(SnackBar(
+        content: Text('Cannot delete ${c.name}: it still has students '
+            'or sessions.'),
+      ));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Classes')),
+      body: StreamBuilder<List<SchoolClass>>(
+        stream: _stream,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final classes = snapshot.data ??
+              const <SchoolClass>[];
+          if (classes.isEmpty) {
+            return const Center(
+                child: Text('No classes yet. Tap + to create one.'));
+          }
+          return ListView.builder(
+            itemCount: classes.length,
+            itemBuilder: (context, i) {
+              final c = classes[i];
+              return ListTile(
+                title: Text(c.name),
+                subtitle: Text(c.schoolYear ?? ''),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  tooltip: 'Delete class',
+                  onPressed: () => _deleteClass(context, ref, c),
+                ),
+                onTap: () => Navigator.pushNamed(
+                  context,
+                  '/students',
+                  arguments: (c.id, c.name),
+                ),
+              );
+            },
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => _createClassDialog(context, ref),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+
+class StudentsScreen extends ConsumerStatefulWidget {
+  final String classId;
+  final String? className;
+
+  const StudentsScreen({super.key, required this.classId, this.className});
+
+  @override
+  ConsumerState<StudentsScreen> createState() => _StudentsScreenState();
+}
+
+class _StudentsScreenState extends ConsumerState<StudentsScreen> {
+  // See _ClassesScreenState: cache the watch stream in initState.
+  late final Stream<List<Student>> _stream;
+
+  @override
+  void initState() {
+    super.initState();
+    _stream =
+        ref.read(rosterRepositoryProvider).watchStudents(widget.classId);
+  }
+
+  Future<void> _archive(Student student) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Archive ${student.fullName}?'),
+        content: const Text(
+            'The student will disappear from active lists. Past '
+            'attendance records are kept.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Archive')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref.read(rosterRepositoryProvider).archiveStudent(student.id);
+  }
+
+  Future<void> _importCsv() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['csv'],
+      dialogTitle: 'Choose roster CSV',
+    );
+    if (files.isEmpty || !mounted) return;
+    final file = files.first;
+    final String text;
+    if (file.path != null) {
+      text = await File(file.path!).readAsString();
+    } else {
+      text = utf8.decode(await file.readAsBytes());
+    }
+    final report = await ref.read(importServiceProvider).importStudentsCsv(
+          classId: widget.classId,
+          csvText: text,
+        );
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Import complete'),
+        content: SingleChildScrollView(
+          child: Text(
+            'Imported: ${report.imported}\n'
+            'Duplicates skipped: ${report.skippedDuplicates}\n'
+            '${report.errors.map((e) => 'Row ${e.rowNumber}: ${e.message}').join('\n')}',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK')),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.className ?? 'Students'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.upload_file),
+            tooltip: 'Import CSV roster',
+            onPressed: _importCsv,
+          ),
+        ],
+      ),
+      body: StreamBuilder<List<Student>>(
+        stream: _stream,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final students = snapshot.data ?? const <Student>[];
+          if (students.isEmpty) {
+            return const Center(
+                child: Text('No students yet. Tap + to add one.'));
+          }
+          return ListView.builder(
+            itemCount: students.length,
+            itemBuilder: (context, i) {
+              final s = students[i];
+              return ListTile(
+                leading: StudentAvatar(student: s),
+                title: Text(s.fullName),
+                subtitle: Text(s.schoolId),
+                trailing: IconButton(
+                  icon: const Icon(Icons.archive_outlined),
+                  tooltip: 'Archive student',
+                  onPressed: () => _archive(s),
+                ),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => StudentFormScreen(
+                      classId: widget.classId,
+                      existing: s,
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => StudentFormScreen(classId: widget.classId),
+          ),
+        ),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+
+class StudentFormScreen extends ConsumerStatefulWidget {
+  final String classId;
+  final Student? existing;
+
+  const StudentFormScreen({super.key, required this.classId, this.existing});
+
+  @override
+  ConsumerState<StudentFormScreen> createState() => _StudentFormScreenState();
+}
+
+class _StudentFormScreenState extends ConsumerState<StudentFormScreen> {
+  final _nameCtrl = TextEditingController();
+  final _idCtrl = TextEditingController();
+  String? _photoPath;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl.text = widget.existing?.fullName ?? '';
+    _idCtrl.text = widget.existing?.schoolId ?? '';
+    _photoPath = widget.existing?.photoPath;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _idCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickPhoto() async {
+    final picked =
+        await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null || !mounted) return;
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory(p.join(docs.path, 'students'));
+    await dir.create(recursive: true);
+    final path = p.join(
+        dir.path, '${const Uuid().v4()}${p.extension(picked.path)}');
+    await File(picked.path).copy(path);
+    if (!mounted) return;
+    setState(() => _photoPath = path);
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    final repo = ref.read(rosterRepositoryProvider);
+    try {
+      final existing = widget.existing;
+      if (existing == null) {
+        await repo.addStudent(
+          classId: widget.classId,
+          fullName: _nameCtrl.text,
+          schoolId: _idCtrl.text,
+          photoPath: _photoPath,
+        );
+      } else {
+        await repo.updateStudent(
+          Student(
+            id: existing.id,
+            classId: existing.classId,
+            fullName: _nameCtrl.text,
+            schoolId: _idCtrl.text,
+            photoPath: _photoPath,
+            isActive: existing.isActive,
+            createdAt: existing.createdAt,
+          ),
+        );
+      }
+      if (mounted) Navigator.pop(context);
+    } on DuplicateSchoolIdException catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Duplicate school ID'),
+          content: Text('School ID ${e.schoolId} is already in use.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK')),
+          ],
+        ),
+      );
+    } on ArgumentError catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message?.toString() ?? 'Check the fields')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+            widget.existing == null ? 'Add student' : 'Edit student'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Center(
+            child: CircleAvatar(
+              radius: 36,
+              backgroundImage: (_photoPath != null &&
+                      File(_photoPath!).existsSync())
+                  ? FileImage(File(_photoPath!))
+                  : null,
+              child: (_photoPath == null ||
+                      !File(_photoPath!).existsSync())
+                  ? Text(studentInitials(_nameCtrl.text))
+                  : null,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton.icon(
+              onPressed: _pickPhoto,
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: const Text('Choose photo'),
+            ),
+          ),
+          TextField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(labelText: 'Full name'),
+            textCapitalization: TextCapitalization.words,
+          ),
+          TextField(
+            controller: _idCtrl,
+            decoration: const InputDecoration(labelText: 'School ID'),
+          ),
+          const SizedBox(height: 24),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_saving ? 'Saving…' : 'Save'),
+          ),
+        ],
+      ),
+    );
+  }
+}
