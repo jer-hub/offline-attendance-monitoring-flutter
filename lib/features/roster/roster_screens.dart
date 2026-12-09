@@ -242,6 +242,15 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
         title: Text(widget.className ?? 'Students'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.event_note_outlined),
+            tooltip: 'Attendance sessions',
+            onPressed: () => Navigator.pushNamed(
+              context,
+              '/sessions',
+              arguments: widget.classId,
+            ),
+          ),
+          IconButton(
             icon: const Icon(Icons.upload_file),
             tooltip: 'Import CSV roster',
             onPressed: _importCsv,

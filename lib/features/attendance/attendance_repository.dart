@@ -219,6 +219,24 @@ class AttendanceRepository {
         .write(const d.AttendanceSessionsCompanion(isClosed: Value(false)));
   }
 
+  Stream<List<AttendanceSession>> watchSessions(String classId) {
+    return (_db.select(_db.attendanceSessions)
+          ..where((t) => t.classId.equals(classId))
+          ..orderBy([
+            (t) => OrderingTerm.desc(t.date),
+            (t) => OrderingTerm.desc(t.createdAt),
+          ]))
+        .watch()
+        .map((rows) => rows.map(_toSession).toList());
+  }
+
+  Future<AttendanceSession?> sessionById(String sessionId) async {
+    final row = await (_db.select(_db.attendanceSessions)
+          ..where((t) => t.id.equals(sessionId)))
+        .getSingleOrNull();
+    return row == null ? null : _toSession(row);
+  }
+
   Stream<List<AttendanceEntry>> watchEntries(String sessionId) {
     return (_db.select(_db.attendanceEntries)
           ..where((t) => t.sessionId.equals(sessionId)))

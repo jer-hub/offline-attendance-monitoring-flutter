@@ -160,4 +160,20 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test('watchSessions lists class sessions newest first', () async {
+    await repo.createSession(
+      classId: classId,
+      kind: AttendanceKind.activity,
+      title: 'Sports Day',
+      date: DateTime(2026, 12, 9),
+    );
+    final today =
+        await repo.getOrCreateClassDay(classId: classId, date: DateTime(2026, 12, 10));
+    final sessions = await repo.watchSessions(classId).first;
+    expect(sessions.first.id, today.id);
+    expect(sessions.length, 2);
+    expect((await repo.sessionById(today.id))?.title, today.title);
+    expect(await repo.sessionById('missing'), isNull);
+  });
 }
