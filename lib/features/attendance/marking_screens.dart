@@ -138,7 +138,20 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Attendance')),
+      appBar: AppBar(
+        title: const Text('Attendance'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.assessment_outlined),
+            tooltip: 'Reports',
+            onPressed: () => Navigator.pushNamed(
+              context,
+              '/reports',
+              arguments: _selectedClassId,
+            ),
+          ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(
@@ -311,6 +324,27 @@ class _MarkingBodyState extends ConsumerState<_MarkingBody> {
   AttendanceRepository get _attendance =>
       ref.read(attendanceRepositoryProvider);
 
+  Future<void> _exportCsv() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final students = await ref
+          .read(rosterRepositoryProvider)
+          .watchStudents(_session.classId, includeArchived: true)
+          .first;
+      final entries =
+          await _attendance.watchEntries(_session.id).first;
+      final export = ref.read(exportServiceProvider);
+      final file = await export.exportSessionCsvFile(
+        session: _session,
+        students: students,
+        entries: entries,
+      );
+      await export.shareFile(file, text: '${_session.title} register');
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Export failed: $e')));
+    }
+  }
+
   Future<void> _refreshSession() async {
     final fresh = await _attendance.sessionById(_session.id);
     if (fresh != null && mounted) setState(() => _session = fresh);
@@ -404,6 +438,11 @@ class _MarkingBodyState extends ConsumerState<_MarkingBody> {
       appBar: AppBar(
         title: Text(_session.title),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.ios_share_outlined),
+            tooltip: 'Export register (CSV)',
+            onPressed: _exportCsv,
+          ),
           IconButton(
             icon: const Icon(Icons.qr_code_scanner),
             tooltip: 'Scan school ID',

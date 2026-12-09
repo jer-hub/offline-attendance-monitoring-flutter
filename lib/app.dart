@@ -1,4 +1,5 @@
 import 'package:classmark/features/attendance/marking_screens.dart';
+import 'package:classmark/features/reports/report_screens.dart';
 import 'package:classmark/features/roster/roster_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,20 @@ class ClassMarkApp extends ConsumerWidget {
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
       home: const ClassesScreen(),
       onGenerateRoute: (settings) {
+        if (settings.name == '/settings') {
+          return MaterialPageRoute(
+            settings: settings,
+            builder: (_) => const SettingsScreen(),
+          );
+        }
+        if (settings.name == '/reports') {
+          return MaterialPageRoute(
+            settings: settings,
+            builder: (_) => ReportsScreen(
+              initialClassId: settings.arguments as String?,
+            ),
+          );
+        }
         if (settings.name == '/sessions') {
           return MaterialPageRoute(
             settings: settings,

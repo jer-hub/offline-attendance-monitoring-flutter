@@ -3,6 +3,8 @@ import 'package:classmark/core/settings/settings_repository.dart';
 import 'package:classmark/features/attendance/attendance_repository.dart';
 import 'package:classmark/features/roster/import_service.dart';
 import 'package:classmark/features/attendance/scan_matching_service.dart';
+import 'package:classmark/features/reports/backup_service.dart';
+import 'package:classmark/features/reports/export_service.dart';
 import 'package:classmark/features/roster/roster_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -34,4 +36,12 @@ final scanMatchingServiceProvider = Provider<ScanMatchingService>(
     attendance: ref.watch(attendanceRepositoryProvider),
     settings: ref.watch(settingsRepositoryProvider),
   ),
+);
+
+final exportServiceProvider = Provider<ExportService>(
+  (ref) => ExportService(),
+);
+
+final backupServiceProvider = Provider<BackupService>(
+  (ref) => BackupService(ref.watch(appDatabaseProvider)),
 );

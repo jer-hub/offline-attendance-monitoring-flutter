@@ -110,7 +110,17 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Classes')),
+      appBar: AppBar(
+        title: const Text('Classes'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Settings and backup',
+            onPressed: () =>
+                Navigator.pushNamed(context, '/settings'),
+          ),
+        ],
+      ),
       body: StreamBuilder<List<SchoolClass>>(
         stream: _stream,
         builder: (context, snapshot) {
