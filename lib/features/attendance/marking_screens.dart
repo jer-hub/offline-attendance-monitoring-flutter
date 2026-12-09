@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'attendance_repository.dart';
+import 'scan_screen.dart';
 
 String statusLabel(AttendanceStatus status) => switch (status) {
       AttendanceStatus.present => 'Present',
@@ -229,7 +230,8 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
 
 class MarkingScreen extends ConsumerStatefulWidget {
   final String sessionId;
-  const MarkingScreen({super.key, required this.sessionId});
+  final String? initialQuery;
+  const MarkingScreen({super.key, required this.sessionId, this.initialQuery});
 
   @override
   ConsumerState<MarkingScreen> createState() => _MarkingScreenState();
@@ -262,7 +264,10 @@ class _MarkingScreenState extends ConsumerState<MarkingScreen> {
             body: const Center(child: Text('Session not found')),
           );
         }
-        return _MarkingBody(session: session);
+        return _MarkingBody(
+          session: session,
+          initialQuery: widget.initialQuery,
+        );
       },
     );
   }
@@ -270,7 +275,8 @@ class _MarkingScreenState extends ConsumerState<MarkingScreen> {
 
 class _MarkingBody extends ConsumerStatefulWidget {
   final AttendanceSession session;
-  const _MarkingBody({required this.session});
+  final String? initialQuery;
+  const _MarkingBody({required this.session, this.initialQuery});
 
   @override
   ConsumerState<_MarkingBody> createState() => _MarkingBodyState();
@@ -282,15 +288,24 @@ class _MarkingBodyState extends ConsumerState<_MarkingBody> {
   late final Stream<List<AttendanceEntry>> _entriesStream;
   late AttendanceSession _session;
   String _query = '';
+  late final TextEditingController _searchCtrl;
 
   @override
   void initState() {
     super.initState();
     _session = widget.session;
+    _query = (widget.initialQuery ?? '').trim().toLowerCase();
+    _searchCtrl = TextEditingController(text: widget.initialQuery ?? '');
     _studentsStream =
         ref.read(rosterRepositoryProvider).watchStudents(_session.classId);
     _entriesStream =
         ref.read(attendanceRepositoryProvider).watchEntries(_session.id);
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   AttendanceRepository get _attendance =>
@@ -389,6 +404,18 @@ class _MarkingBodyState extends ConsumerState<_MarkingBody> {
       appBar: AppBar(
         title: Text(_session.title),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.qr_code_scanner),
+            tooltip: 'Scan school ID',
+            onPressed: closed
+                ? null
+                : () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ScanScreen(sessionId: _session.id),
+                      ),
+                    ),
+          ),
           TextButton(
             onPressed: _toggleClose,
             child: Text(
@@ -409,6 +436,7 @@ class _MarkingBodyState extends ConsumerState<_MarkingBody> {
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
             child: TextField(
+              controller: _searchCtrl,
               decoration: const InputDecoration(
                 labelText: 'Search name or school ID',
                 prefixIcon: Icon(Icons.search),

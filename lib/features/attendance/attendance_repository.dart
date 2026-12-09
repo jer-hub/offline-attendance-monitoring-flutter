@@ -237,6 +237,17 @@ class AttendanceRepository {
     return row == null ? null : _toSession(row);
   }
 
+  Future<AttendanceEntry?> entryFor({
+    required String sessionId,
+    required String studentId,
+  }) async {
+    final row = await (_db.select(_db.attendanceEntries)
+          ..where((t) =>
+              t.sessionId.equals(sessionId) & t.studentId.equals(studentId)))
+        .getSingleOrNull();
+    return row == null ? null : _toEntry(row);
+  }
+
   Stream<List<AttendanceEntry>> watchEntries(String sessionId) {
     return (_db.select(_db.attendanceEntries)
           ..where((t) => t.sessionId.equals(sessionId)))

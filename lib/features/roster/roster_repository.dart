@@ -102,7 +102,9 @@ class RosterRepository {
     String? photoPath,
   }) async {
     final name = fullName.trim();
-    final idValue = schoolId.trim();
+    // School IDs are stored canonical-uppercase so scanned values
+    // (normalized the same way) match exactly.
+    final idValue = schoolId.trim().toUpperCase();
     if (name.isEmpty) {
       throw ArgumentError.value(fullName, 'fullName', 'Name must not be empty');
     }
@@ -132,7 +134,7 @@ class RosterRepository {
 
   Future<void> updateStudent(Student student) async {
     final name = student.fullName.trim();
-    final idValue = student.schoolId.trim();
+    final idValue = student.schoolId.trim().toUpperCase();
     if (name.isEmpty) {
       throw ArgumentError.value(student.fullName, 'fullName', 'Name must not be empty');
     }
