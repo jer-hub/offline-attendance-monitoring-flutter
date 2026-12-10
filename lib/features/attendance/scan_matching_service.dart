@@ -64,17 +64,23 @@ class ScanMatchingService {
     final student = await _roster.findActiveBySchoolId(normalized);
     if (student == null) return UnknownOutcome(rawValue);
 
-    final existing = await _attendance.entryFor(
-      sessionId: sessionId,
-      studentId: student.id,
-    );
-    if (existing != null) return AlreadyMarkedOutcome(student, existing);
-
     final session = await _attendance.sessionById(sessionId);
     if (session == null) {
       throw ArgumentError.value(
           sessionId, 'sessionId', 'Session not found');
     }
+    // A student scanned into another class's register is treated like an
+    // unknown ID at this gate: no entry, no crash (the service contract
+    // promises an outcome for every scan).
+    if (student.classId != session.classId) {
+      return UnknownOutcome(rawValue);
+    }
+
+    final existing = await _attendance.entryFor(
+      sessionId: sessionId,
+      studentId: student.id,
+    );
+    if (existing != null) return AlreadyMarkedOutcome(student, existing);
     if (session.isClosed) {
       throw SessionClosedException(sessionId);
     }

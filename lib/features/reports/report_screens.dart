@@ -27,7 +27,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   String? _monthlyKey;
   Future<List<StudentMonthlySummary>>? _monthlyFuture;
   String? _registerKey;
-  Future<(List<Student>, List<AttendanceEntry>)>? _registerFuture;
+  Stream<List<Student>>? _registerStudentsStream;
+  Stream<List<AttendanceEntry>>? _registerEntriesStream;
   String? _selectedSessionId;
   String? _sessionsKey;
   Stream<List<AttendanceSession>>? _sessionsStream;
@@ -61,20 +62,30 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     return _sessionsStream!;
   }
 
-  Future<(List<Student>, List<AttendanceEntry>)> _ensureRegister(
-      AttendanceSession session) {
+  (Stream<List<Student>>, Stream<List<AttendanceEntry>>)
+      _ensureRegisterStreams(AttendanceSession session) {
     if (_registerKey != session.id) {
       _registerKey = session.id;
-      _registerFuture = () async {
-        final roster = ref.read(rosterRepositoryProvider);
-        final attendance = ref.read(attendanceRepositoryProvider);
-        final students =
-            await roster.watchStudents(session.classId).first;
-        final entries = await attendance.watchEntries(session.id).first;
-        return (students, entries);
-      }();
+      // Include archived students: past registers must keep showing
+      // students who were archived after the session was taken.
+      _registerStudentsStream = ref
+          .read(rosterRepositoryProvider)
+          .watchStudents(session.classId, includeArchived: true);
+      _registerEntriesStream =
+          ref.read(attendanceRepositoryProvider).watchEntries(session.id);
     }
-    return _registerFuture!;
+    return (_registerStudentsStream!, _registerEntriesStream!);
+  }
+
+  Future<(List<Student>, List<AttendanceEntry>)> _loadRegister(
+      AttendanceSession session) async {
+    final students = await ref
+        .read(rosterRepositoryProvider)
+        .watchStudents(session.classId, includeArchived: true)
+        .first;
+    final entries =
+        await ref.read(attendanceRepositoryProvider).watchEntries(session.id).first;
+    return (students, entries);
   }
 
   Future<void> _exportMonthlyCsv(
@@ -96,7 +107,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       AttendanceSession session, {required bool pdf}) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final (students, entries) = await _ensureRegister(session);
+      final (students, entries) = await _loadRegister(session);
       final export = ref.read(exportServiceProvider);
       final file = pdf
           ? await export.exportSessionPdf(
@@ -243,7 +254,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         orElse: () => sessions.first,
                       );
                       _selectedSessionId = selected.id;
-                      final registerFuture = _ensureRegister(selected);
+                      final (studentsStream, entriesStream) =
+                          _ensureRegisterStreams(selected);
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -267,11 +279,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                               });
                             },
                           ),
-                          FutureBuilder<
-                              (List<Student>, List<AttendanceEntry>)>(
-                            future: registerFuture,
-                            builder: (context, snapshot) {
-                              if (snapshot.connectionState ==
+                          StreamBuilder<List<Student>>(
+                            stream: studentsStream,
+                            builder: (context, studentsSnapshot) {
+                              if (studentsSnapshot.connectionState ==
                                   ConnectionState.waiting) {
                                 return const Padding(
                                   padding: EdgeInsets.all(16),
@@ -279,26 +290,34 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                       child: CircularProgressIndicator()),
                                 );
                               }
-                              final (students, entries) = snapshot.data ??
-                                  (const <Student>[], const <AttendanceEntry>[]);
-                              final byStudent = {
-                                for (final e in entries) e.studentId: e
-                              };
-                              return Column(
-                                children: [
-                                  for (final s in students)
-                                    ListTile(
-                                      title: Text(s.fullName),
-                                      subtitle: Text(s.schoolId),
-                                      trailing: Chip(
-                                        label: Text(byStudent[s.id] == null
-                                            ? 'Not marked'
-                                            : byStudent[s.id]!
-                                                .status
-                                                .name),
-                                      ),
-                                    ),
-                                ],
+                              final students =
+                                  studentsSnapshot.data ?? const <Student>[];
+                              return StreamBuilder<List<AttendanceEntry>>(
+                                stream: entriesStream,
+                                builder: (context, entriesSnapshot) {
+                                  final entries = entriesSnapshot.data ??
+                                      const <AttendanceEntry>[];
+                                  final byStudent = {
+                                    for (final e in entries) e.studentId: e
+                                  };
+                                  return Column(
+                                    children: [
+                                      for (final s in students)
+                                        ListTile(
+                                          title: Text(s.fullName),
+                                          subtitle: Text(s.schoolId),
+                                          trailing: Chip(
+                                            label:
+                                                Text(byStudent[s.id] == null
+                                                    ? 'Not marked'
+                                                    : byStudent[s.id]!
+                                                        .status
+                                                        .name),
+                                          ),
+                                        ),
+                                    ],
+                                  );
+                                },
                               );
                             },
                           ),
@@ -389,6 +408,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _restoreBackup() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
     final files = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['json'],
@@ -424,7 +445,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
     try {
       await ref
           .read(backupServiceProvider)
@@ -445,6 +465,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     } on BackupFormatException catch (e) {
       messenger.showSnackBar(
           SnackBar(content: Text('Restore failed: ${e.message}')));
+    } catch (e) {
+      messenger.showSnackBar(
+          SnackBar(content: Text('Restore failed: $e')));
+    }
+    } catch (e) {
+      messenger.showSnackBar(
+          SnackBar(content: Text('Restore failed: $e')));
     }
   }
 

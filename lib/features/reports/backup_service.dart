@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:classmark/core/database/app_database.dart' as d;
 import 'package:classmark/core/models/domain.dart';
 import 'package:drift/drift.dart';
+import 'package:drift/native.dart' show SqliteException;
 
 class BackupFormatException implements Exception {
   final String message;
@@ -89,7 +90,8 @@ class BackupService {
     // bad file can never leave a half-restored database behind.
     final parsed = _parse(jsonText);
 
-    await _db.transaction(() async {
+    try {
+      await _db.transaction(() async {
       await _db.delete(_db.attendanceEntries).go();
       await _db.delete(_db.attendanceSessions).go();
       await _db.delete(_db.students).go();
@@ -107,10 +109,15 @@ class BackupService {
       for (final row in parsed.entries) {
         await _db.into(_db.attendanceEntries).insert(row);
       }
-      for (final row in parsed.settings) {
-        await _db.into(_db.appSettings).insert(row);
-      }
-    });
+        for (final row in parsed.settings) {
+          await _db.into(_db.appSettings).insert(row);
+        }
+      });
+    } on SqliteException catch (e) {
+      // Validation should catch these first; anything reaching here is
+      // still reported as a backup problem, never a raw DB error.
+      throw BackupFormatException('database constraint failed: ${e.message}');
+    }
   }
 
   _ParsedBackup _parse(String jsonText) {
@@ -142,23 +149,64 @@ class BackupService {
     }
 
     try {
+      List<Map<String, dynamic>> maps(String key) => [
+            for (final (i, item) in collection(key).indexed)
+              _asMap(item, '$key[$i]'),
+          ];
+      final classMaps = maps('classes');
+      final studentMaps = maps('students');
+      final sessionMaps = maps('sessions');
+      final entryMaps = maps('entries');
+
+      Set<String> uniqueIds(
+          List<Map<String, dynamic>> rows, String coll) {
+        final ids = <String>{};
+        for (final row in rows) {
+          final id = _reqString(row, 'id');
+          if (!ids.add(id)) {
+            throw BackupFormatException('duplicate id "$id" in $coll');
+          }
+        }
+        return ids;
+      }
+
+      final classIds = uniqueIds(classMaps, 'classes');
+      final studentIds = uniqueIds(studentMaps, 'students');
+      final sessionIds = uniqueIds(sessionMaps, 'sessions');
+      uniqueIds(entryMaps, 'entries');
+
+      final schoolIds = <String>{};
+      for (final row in studentMaps) {
+        final sid = _reqString(row, 'school_id').trim().toUpperCase();
+        if (!schoolIds.add(sid)) {
+          throw BackupFormatException('duplicate school_id "$sid"');
+        }
+      }
+      for (final row in studentMaps) {
+        if (!classIds.contains(_reqString(row, 'class_id'))) {
+          throw BackupFormatException(
+              'student ${_reqString(row, 'id')} references unknown class');
+        }
+      }
+      for (final row in sessionMaps) {
+        if (!classIds.contains(_reqString(row, 'class_id'))) {
+          throw BackupFormatException(
+              'session ${_reqString(row, 'id')} references unknown class');
+        }
+      }
+      for (final row in entryMaps) {
+        if (!sessionIds.contains(_reqString(row, 'session_id')) ||
+            !studentIds.contains(_reqString(row, 'student_id'))) {
+          throw BackupFormatException(
+              'entry ${_reqString(row, 'id')} references unknown session or student');
+        }
+      }
+
       return _ParsedBackup(
-        classes: [
-          for (final (i, item) in collection('classes').indexed)
-            _parseClass(_asMap(item, 'classes[$i]')),
-        ],
-        students: [
-          for (final (i, item) in collection('students').indexed)
-            _parseStudent(_asMap(item, 'students[$i]')),
-        ],
-        sessions: [
-          for (final (i, item) in collection('sessions').indexed)
-            _parseSession(_asMap(item, 'sessions[$i]')),
-        ],
-        entries: [
-          for (final (i, item) in collection('entries').indexed)
-            _parseEntry(_asMap(item, 'entries[$i]')),
-        ],
+        classes: [for (final m in classMaps) _parseClass(m)],
+        students: [for (final m in studentMaps) _parseStudent(m)],
+        sessions: [for (final m in sessionMaps) _parseSession(m)],
+        entries: [for (final m in entryMaps) _parseEntry(m)],
         settings: [
           for (final e in settingsRaw.entries)
             d.AppSettingsCompanion.insert(
@@ -232,6 +280,8 @@ class BackupService {
     throw BackupFormatException('field "$key" has unknown value: $v');
   }
 
+  DateTime _dayOnly(DateTime dt) => DateTime(dt.year, dt.month, dt.day);
+
   d.ClassesCompanion _parseClass(Map<String, dynamic> m) {
     return d.ClassesCompanion.insert(
       id: _reqString(m, 'id'),
@@ -246,7 +296,7 @@ class BackupService {
       id: _reqString(m, 'id'),
       classId: _reqString(m, 'class_id'),
       fullName: _reqString(m, 'full_name'),
-      schoolId: _reqString(m, 'school_id'),
+      schoolId: _reqString(m, 'school_id').trim().toUpperCase(),
       photoPath: Value(_optString(m, 'photo_path')),
       isActive: Value(_reqBool(m, 'is_active')),
       createdAt: _reqDate(m, 'created_at'),
@@ -259,7 +309,7 @@ class BackupService {
       classId: _reqString(m, 'class_id'),
       kind: _reqEnum(AttendanceKind.values, m, 'kind'),
       title: _reqString(m, 'title'),
-      date: _reqDate(m, 'date'),
+      date: _dayOnly(_reqDate(m, 'date')),
       startTimeMinutes: Value(_optInt(m, 'start_time_minutes')),
       lateAfterMinutes: Value(_optInt(m, 'late_after_minutes')),
       isClosed: Value(_reqBool(m, 'is_closed')),

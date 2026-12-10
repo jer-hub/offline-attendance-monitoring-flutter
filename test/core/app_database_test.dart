@@ -67,4 +67,21 @@ void main() {
       throwsA(isA<SqliteException>()),
     );
   });
+
+  test('duplicate session for same class+date+kind is rejected', () async {
+    AttendanceSessionsCompanion session(String id) =>
+        AttendanceSessionsCompanion.insert(
+          id: id,
+          classId: 'c1',
+          kind: AttendanceKind.classDay,
+          title: 'Today',
+          date: DateTime(2026, 12, 10),
+          createdAt: now,
+        );
+    await db.into(db.attendanceSessions).insert(session('sess1'));
+    expect(
+      () => db.into(db.attendanceSessions).insert(session('sess2')),
+      throwsA(isA<SqliteException>()),
+    );
+  });
 }

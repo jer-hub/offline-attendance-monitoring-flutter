@@ -1,6 +1,7 @@
 import 'package:classmark/core/database/app_database.dart' as d;
 import 'package:classmark/core/models/domain.dart';
 import 'package:drift/drift.dart';
+import 'package:drift/native.dart' show SqliteException;
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
@@ -81,12 +82,25 @@ class AttendanceRepository {
         .where((s) => s.kind == AttendanceKind.classDay)
         .firstOrNull;
     if (existing != null) return _toSession(existing);
-    return createSession(
-      classId: classId,
-      kind: AttendanceKind.classDay,
-      title: DateFormat('EEE d MMM yyyy').format(day),
-      date: day,
-    );
+    try {
+      return await createSession(
+        classId: classId,
+        kind: AttendanceKind.classDay,
+        title: DateFormat('EEE d MMM yyyy').format(day),
+        date: day,
+      );
+    } on SqliteException {
+      // Lost a race with another getOrCreateClassDay call; the unique
+      // (classId, date, kind) index rejected our insert, so return the
+      // winner instead of creating a duplicate register.
+      final raced = await (_db.select(_db.attendanceSessions)
+            ..where((t) => t.classId.equals(classId) & t.date.equals(day)))
+          .get();
+      final winner =
+          raced.where((s) => s.kind == AttendanceKind.classDay).firstOrNull;
+      if (winner != null) return _toSession(winner);
+      rethrow;
+    }
   }
 
   Future<AttendanceSession> createSession({
@@ -286,9 +300,12 @@ class AttendanceRepository {
   }) async {
     final start = DateTime(year, month, 1);
     final end = DateTime(year, month + 1, 1);
+    // Only closed sessions count as "held": an open register (e.g. today,
+    // still being marked) must not depress this month's percentage.
     final sessions = await (_db.select(_db.attendanceSessions)
           ..where((t) =>
               t.classId.equals(classId) &
+              t.isClosed.equals(true) &
               t.date.isBiggerOrEqualValue(start) &
               t.date.isSmallerThanValue(end)))
         .get();

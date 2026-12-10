@@ -96,6 +96,51 @@ void main() {
     );
   });
 
+  test('backup with dangling class reference is rejected, DB unchanged',
+      () async {
+    final rosterB = RosterRepository(dbB);
+    final c = await rosterB.createClass(name: 'KeepMe');
+    await rosterB.addStudent(
+        classId: c.id, fullName: 'Existing', schoolId: 'X1');
+    const bad = '{"version":1,'
+        '"classes":[{"id":"c1","name":"6B","school_year":null,"created_at":"2026-12-01T08:00:00.000"}],'
+        '"students":[{"id":"s1","class_id":"ghost","full_name":"Ama","school_id":"S1","photo_path":null,"is_active":true,"created_at":"2026-12-01T08:00:00.000"}],'
+        '"sessions":[],"entries":[],"settings":{}}';
+    expect(
+      () => BackupService(dbB)
+          .restoreBackupJson(bad, confirmedOverwrite: true),
+      throwsA(isA<BackupFormatException>()),
+    );
+    final students = await rosterB.watchStudents(c.id).first;
+    expect(students.single.fullName, 'Existing');
+  });
+
+  test('backup with duplicate school_id is rejected', () async {
+    const bad = '{"version":1,'
+        '"classes":[{"id":"c1","name":"6B","school_year":null,"created_at":"2026-12-01T08:00:00.000"}],'
+        '"students":['
+        '{"id":"s1","class_id":"c1","full_name":"Ama","school_id":"S1","photo_path":null,"is_active":true,"created_at":"2026-12-01T08:00:00.000"},'
+        '{"id":"s2","class_id":"c1","full_name":"Kofi","school_id":"s1","photo_path":null,"is_active":true,"created_at":"2026-12-01T08:00:00.000"}],'
+        '"sessions":[],"entries":[],"settings":{}}';
+    expect(
+      () => BackupService(dbB)
+          .restoreBackupJson(bad, confirmedOverwrite: true),
+      throwsA(isA<BackupFormatException>()),
+    );
+  });
+
+  test('restore normalizes school IDs to uppercase', () async {
+    const good = '{"version":1,'
+        '"classes":[{"id":"c1","name":"6B","school_year":null,"created_at":"2026-12-01T08:00:00.000"}],'
+        '"students":[{"id":"s1","class_id":"c1","full_name":"Ama","school_id":"s1","photo_path":null,"is_active":true,"created_at":"2026-12-01T08:00:00.000"}],'
+        '"sessions":[],"entries":[],"settings":{}}';
+    await BackupService(dbB)
+        .restoreBackupJson(good, confirmedOverwrite: true);
+    final found = await RosterRepository(dbB).findActiveBySchoolId('S1');
+    expect(found, isNotNull);
+    expect(found!.schoolId, 'S1');
+  });
+
   test('restore without confirmation throws ArgumentError', () async {
     final backupB = BackupService(dbB);
     expect(

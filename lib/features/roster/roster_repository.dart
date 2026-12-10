@@ -164,6 +164,11 @@ class RosterRepository {
         .write(const d.StudentsCompanion(isActive: Value(false)));
   }
 
+  Future<void> setStudentActive(String studentId, bool active) async {
+    await (_db.update(_db.students)..where((t) => t.id.equals(studentId)))
+        .write(d.StudentsCompanion(isActive: Value(active)));
+  }
+
   Future<Student?> findActiveBySchoolId(String normalizedSchoolId) async {
     final row = await (_db.select(_db.students)
           ..where((t) =>

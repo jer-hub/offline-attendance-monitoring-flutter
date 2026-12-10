@@ -35,7 +35,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   DateTime? _lastAt;
 
   ScanOutcome? _outcome;
-  String? _closedMessage;
+  String? _errorMessage;
 
   @override
   void initState() {
@@ -85,13 +85,20 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       if (!mounted) return;
       setState(() {
         _outcome = outcome;
-        _closedMessage = null;
+        _errorMessage = null;
       });
     } on SessionClosedException {
       if (!mounted) return;
       setState(() {
         _outcome = null;
-        _closedMessage = 'Session closed — reopen it to mark attendance.';
+        _errorMessage = 'Session closed — reopen it to mark attendance.';
+      });
+    } on ArgumentError {
+      if (!mounted) return;
+      setState(() {
+        _outcome = null;
+        _errorMessage =
+            'Could not mark this ID. Try again or find the student manually.';
       });
     } finally {
       if (mounted) setState(() => _handling = false);
@@ -119,10 +126,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   }
 
   Widget _banner() {
-    if (_closedMessage != null) {
+    if (_errorMessage != null) {
       return _bannerBox(
         color: Colors.red.shade700,
-        child: Text(_closedMessage!,
+        child: Text(_errorMessage!,
             style: const TextStyle(color: Colors.white)),
       );
     }

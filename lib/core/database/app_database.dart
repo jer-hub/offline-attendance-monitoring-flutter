@@ -41,6 +41,11 @@ class AttendanceSessions extends Table {
 
   @override
   Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>>? get uniqueKeys => [
+        {classId, date, kind},
+      ];
 }
 
 @TableIndex(name: 'idx_entries_session_id', columns: {#sessionId})
@@ -79,5 +84,25 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) async {
+          await m.createAll();
+          await customStatement('PRAGMA foreign_keys = ON');
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await customStatement(
+              'CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_class_date_kind '
+              'ON attendance_sessions (class_id, date, kind)',
+            );
+          }
+          await customStatement('PRAGMA foreign_keys = ON');
+        },
+        beforeOpen: (details) async {
+          await customStatement('PRAGMA foreign_keys = ON');
+        },
+      );
 }

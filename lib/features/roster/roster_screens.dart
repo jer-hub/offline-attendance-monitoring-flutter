@@ -175,13 +175,30 @@ class StudentsScreen extends ConsumerStatefulWidget {
 
 class _StudentsScreenState extends ConsumerState<StudentsScreen> {
   // See _ClassesScreenState: cache the watch stream in initState.
-  late final Stream<List<Student>> _stream;
+  late Stream<List<Student>> _stream;
+  bool _showArchived = false;
 
   @override
   void initState() {
     super.initState();
-    _stream =
-        ref.read(rosterRepositoryProvider).watchStudents(widget.classId);
+    _stream = ref
+        .read(rosterRepositoryProvider)
+        .watchStudents(widget.classId, includeArchived: _showArchived);
+  }
+
+  void _toggleArchived() {
+    setState(() {
+      _showArchived = !_showArchived;
+      _stream = ref
+          .read(rosterRepositoryProvider)
+          .watchStudents(widget.classId, includeArchived: _showArchived);
+    });
+  }
+
+  Future<void> _unarchive(Student student) async {
+    await ref
+        .read(rosterRepositoryProvider)
+        .setStudentActive(student.id, true);
   }
 
   Future<void> _archive(Student student) async {
@@ -207,24 +224,25 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
   }
 
   Future<void> _importCsv() async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['csv'],
-      dialogTitle: 'Choose roster CSV',
-    );
-    if (files.isEmpty || !mounted) return;
-    final file = files.first;
-    final String text;
-    if (file.path != null) {
-      text = await File(file.path!).readAsString();
-    } else {
-      text = utf8.decode(await file.readAsBytes());
-    }
-    final report = await ref.read(importServiceProvider).importStudentsCsv(
-          classId: widget.classId,
-          csvText: text,
-        );
-    if (!mounted) return;
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['csv'],
+        dialogTitle: 'Choose roster CSV',
+      );
+      if (files.isEmpty || !mounted) return;
+      final file = files.first;
+      final String text;
+      if (file.path != null) {
+        text = await File(file.path!).readAsString();
+      } else {
+        text = utf8.decode(await file.readAsBytes());
+      }
+      final report = await ref.read(importServiceProvider).importStudentsCsv(
+            classId: widget.classId,
+            csvText: text,
+          );
+      if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -243,6 +261,21 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
         ],
       ),
     );
+    } catch (e) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Import failed'),
+          content: Text('$e'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK')),
+          ],
+        ),
+      );
+    }
   }
 
   @override
@@ -251,6 +284,15 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
       appBar: AppBar(
         title: Text(widget.className ?? 'Students'),
         actions: [
+          IconButton(
+            icon: Icon(_showArchived
+                ? Icons.person_outline
+                : Icons.person_off_outlined),
+            tooltip: _showArchived
+                ? 'Show active students only'
+                : 'Show archived students',
+            onPressed: _toggleArchived,
+          ),
           IconButton(
             icon: const Icon(Icons.event_note_outlined),
             tooltip: 'Attendance sessions',
@@ -286,11 +328,17 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                 leading: StudentAvatar(student: s),
                 title: Text(s.fullName),
                 subtitle: Text(s.schoolId),
-                trailing: IconButton(
-                  icon: const Icon(Icons.archive_outlined),
-                  tooltip: 'Archive student',
-                  onPressed: () => _archive(s),
-                ),
+                trailing: s.isActive
+                    ? IconButton(
+                        icon: const Icon(Icons.archive_outlined),
+                        tooltip: 'Archive student',
+                        onPressed: () => _archive(s),
+                      )
+                    : IconButton(
+                        icon: const Icon(Icons.unarchive_outlined),
+                        tooltip: 'Unarchive student',
+                        onPressed: () => _unarchive(s),
+                      ),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(

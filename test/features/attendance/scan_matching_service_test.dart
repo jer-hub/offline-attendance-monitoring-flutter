@@ -93,6 +93,17 @@ void main() {
     );
   });
 
+  test('scan of student from another class is Unknown, writes nothing',
+      () async {
+    final otherClass = await roster.createClass(name: '6C');
+    await roster.addStudent(
+        classId: otherClass.id, fullName: 'Outsider', schoolId: 'X1');
+    final outcome =
+        await service.handleScan(sessionId: sessionId, rawValue: 'X1');
+    expect(outcome, isA<UnknownOutcome>());
+    expect(await attendance.watchEntries(sessionId).first, isEmpty);
+  });
+
   test('normalizeId trims, uppercases, strips prefix once', () {
     expect(service.normalizeId(' id-s1 ', stripPrefix: 'ID-'), 'S1');
     expect(service.normalizeId('s1'), 'S1');

@@ -47,6 +47,16 @@ void main() {
     expect(students.map((s) => s.fullName).toList(), ['Ama', 'Yaw']);
   });
 
+  test('setStudentActive reactivates an archived student', () async {
+    final s = await repo.addStudent(
+        classId: classId, fullName: 'Ama', schoolId: 'S1');
+    await repo.archiveStudent(s.id);
+    expect(await repo.watchStudents(classId).first, isEmpty);
+    await repo.setStudentActive(s.id, true);
+    final students = await repo.watchStudents(classId).first;
+    expect(students.single.id, s.id);
+  });
+
   test('createClass rejects empty name', () async {
     expect(() => repo.createClass(name: '  '), throwsArgumentError);
   });

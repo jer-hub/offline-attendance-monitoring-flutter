@@ -109,6 +109,7 @@ void main() {
         status: statuses[i],
         method: MarkMethod.manual,
       );
+      await repo.closeSession(session.id);
     }
     final monthly =
         await repo.monthlySummary(classId: classId, year: 2026, month: 12);
@@ -159,6 +160,38 @@ void main() {
       ),
       throwsArgumentError,
     );
+  });
+
+  test('monthlySummary counts only closed sessions', () async {
+    final s1 = await addStudent('Ama', 'S1');
+    final closed = await repo.createSession(
+      classId: classId,
+      kind: AttendanceKind.classDay,
+      title: 'Closed day',
+      date: DateTime(2026, 12, 1),
+    );
+    await repo.mark(
+        sessionId: closed.id,
+        studentId: s1,
+        status: AttendanceStatus.present,
+        method: MarkMethod.manual);
+    await repo.closeSession(closed.id);
+    final open = await repo.createSession(
+      classId: classId,
+      kind: AttendanceKind.classDay,
+      title: 'Open day',
+      date: DateTime(2026, 12, 2),
+    );
+    await repo.mark(
+        sessionId: open.id,
+        studentId: s1,
+        status: AttendanceStatus.absent,
+        method: MarkMethod.manual);
+    final monthly =
+        await repo.monthlySummary(classId: classId, year: 2026, month: 12);
+    final summary = monthly.singleWhere((m) => m.student.id == s1);
+    expect(summary.sessionsHeld, 1);
+    expect(summary.attendancePercent, 100.0);
   });
 
   test('watchSessions lists class sessions newest first', () async {
