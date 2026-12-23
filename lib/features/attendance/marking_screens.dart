@@ -1,6 +1,7 @@
 import 'package:classmark/core/models/domain.dart';
 import 'package:classmark/core/providers.dart';
-import 'package:classmark/features/roster/roster_screens.dart';
+import 'package:classmark/core/theme.dart';
+import 'package:classmark/core/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -8,13 +9,9 @@ import 'package:intl/intl.dart';
 import 'attendance_repository.dart';
 import 'scan_screen.dart';
 
-String statusLabel(AttendanceStatus status) => switch (status) {
-      AttendanceStatus.present => 'Present',
-      AttendanceStatus.late => 'Late',
-      AttendanceStatus.absent => 'Absent',
-      AttendanceStatus.halfDay => 'Half day',
-      AttendanceStatus.leave => 'Leave',
-    };
+// statusLabel now lives in core/widgets.dart; re-exported so existing
+// imports/renders keep working.
+export 'package:classmark/core/widgets.dart' show statusLabel;
 
 int? _parseStartMinutes(String text) {
   final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(text.trim());
@@ -138,20 +135,7 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Attendance'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.assessment_outlined),
-            tooltip: 'Reports',
-            onPressed: () => Navigator.pushNamed(
-              context,
-              '/reports',
-              arguments: _selectedClassId,
-            ),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Attendance')),
       body: Column(
         children: [
           Padding(
@@ -187,11 +171,43 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
                         });
                       },
                     ),
-                    const SizedBox(height: 12),
-                    FilledButton.icon(
-                      onPressed: _openToday,
-                      icon: const Icon(Icons.today_outlined),
-                      label: const Text("Today's class register"),
+                    const SizedBox(height: 16),
+                    Card(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.today_outlined,
+                                  color:
+                                      Theme.of(context).colorScheme.primary,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  DateFormat('EEEE, d MMMM')
+                                      .format(DateTime.now()),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton.icon(
+                              onPressed: _openToday,
+                              icon: const Icon(Icons.today_outlined),
+                              label: const Text("Today's class register"),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size.fromHeight(52),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
@@ -215,20 +231,36 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
                   return const Center(
                       child: Text('No sessions yet for this class.'));
                 }
+                final scheme = Theme.of(context).colorScheme;
                 return ListView.builder(
+                  padding: const EdgeInsets.all(12),
                   itemCount: sessions.length,
                   itemBuilder: (context, i) {
                     final s = sessions[i];
-                    return ListTile(
-                      leading: Icon(s.kind == AttendanceKind.activity
-                          ? Icons.event_outlined
-                          : Icons.today_outlined),
-                      title: Text(s.title),
-                      subtitle: Text(DateFormat('EEE d MMM yyyy').format(s.date)),
-                      trailing: s.isClosed
-                          ? const Chip(label: Text('Closed'))
-                          : const Chip(label: Text('Open')),
-                      onTap: () => _openSession(s),
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: scheme.primaryContainer,
+                          child: Icon(
+                            s.kind == AttendanceKind.activity
+                                ? Icons.event_outlined
+                                : Icons.today_outlined,
+                            color: scheme.onPrimaryContainer,
+                          ),
+                        ),
+                        title: Text(s.title),
+                        subtitle:
+                            Text(DateFormat('EEE d MMM yyyy').format(s.date)),
+                        trailing: Chip(
+                          label: Text(s.isClosed ? 'Closed' : 'Open'),
+                          backgroundColor: s.isClosed
+                              ? scheme.surfaceContainerHighest
+                              : scheme.primaryContainer,
+                          side: BorderSide.none,
+                        ),
+                        onTap: () => _openSession(s),
+                      ),
                     );
                   },
                 );
@@ -420,6 +452,9 @@ class _MarkingBodyState extends ConsumerState<_MarkingBody> {
                         Navigator.pop(ctx);
                         await _mark(student, status);
                       },
+                      style: FilledButton.styleFrom(
+                        foregroundColor: statusColor(ctx, status),
+                      ),
                       child: Text(statusLabel(status)),
                     ),
                 ],
@@ -467,10 +502,25 @@ class _MarkingBodyState extends ConsumerState<_MarkingBody> {
       body: Column(
         children: [
           if (closed)
-            const MaterialBanner(
-              content: Text('Session closed — reopen to change marks.'),
-              leading: Icon(Icons.lock_outline),
-              actions: [SizedBox.shrink()],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              child: Card(
+                color: Theme.of(context).colorScheme.errorContainer,
+                margin: EdgeInsets.zero,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Row(
+                    children: [
+                      Icon(Icons.lock_outline),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                            'Session closed — reopen to change marks.'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
@@ -494,19 +544,29 @@ class _MarkingBodyState extends ConsumerState<_MarkingBody> {
                   final students = studentsSnapshot.data ?? const <Student>[];
                   int count(AttendanceStatus s) =>
                       entries.where((e) => e.status == s).length;
-                  final unmarked =
-                      (students.length - entries.length).clamp(0, 1 << 30);
+                  final total = students.length;
+                  final marked = entries.length.clamp(0, total == 0 ? 0 : total);
                   return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Present ${count(AttendanceStatus.present)} · '
-                        'Late ${count(AttendanceStatus.late)} · '
-                        'Absent ${count(AttendanceStatus.absent)} · '
-                        'Unmarked $unmarked/${students.length}',
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '$marked of $total marked',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 6),
+                        LinearProgressIndicator(
+                          value: total == 0 ? 0 : marked / total,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${count(AttendanceStatus.present)} Present · '
+                          '${count(AttendanceStatus.late)} Late · '
+                          '${count(AttendanceStatus.absent)} Absent',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
                     ),
                   );
                 },
@@ -536,64 +596,37 @@ class _MarkingBodyState extends ConsumerState<_MarkingBody> {
                       return const Center(child: Text('No students match.'));
                     }
                     return ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 12),
                       itemCount: filtered.length,
                       itemBuilder: (context, i) {
                         final student = filtered[i];
                         final entry = byStudent[student.id];
-                        return Card(
-                          margin: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 4),
-                          child: InkWell(
-                            onTap: closed
-                                ? null
-                                : () => _openStatusSheet(student),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Row(
-                                    children: [
-                                      StudentAvatar(student: student),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(student.fullName),
-                                            Text(student.schoolId),
-                                          ],
+                        return ListTile(
+                          leading: StudentAvatar(student: student),
+                          title: Text(student.fullName),
+                          subtitle: Text(student.schoolId),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              StatusChip(status: entry?.status),
+                              const SizedBox(width: 8),
+                              FilledButton.tonal(
+                                onPressed: closed
+                                    ? null
+                                    : () => _mark(
+                                          student,
+                                          AttendanceStatus.present,
                                         ),
-                                      ),
-                                      Chip(
-                                        label: Text(entry == null
-                                            ? 'Not marked'
-                                            : statusLabel(entry.status)),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Align(
-                                    alignment: Alignment.centerRight,
-                                    child: FilledButton.tonal(
-                                      onPressed: closed
-                                          ? null
-                                          : () => _mark(
-                                                student,
-                                                AttendanceStatus.present,
-                                              ),
-                                      style: FilledButton.styleFrom(
-                                        minimumSize:
-                                            const Size(48, 48),
-                                      ),
-                                      child: const Text('Present'),
-                                    ),
-                                  ),
-                                ],
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(48, 48),
+                                ),
+                                child: const Text('Present'),
                               ),
-                            ),
+                            ],
                           ),
+                          onTap: closed
+                              ? null
+                              : () => _openStatusSheet(student),
                         );
                       },
                     );
