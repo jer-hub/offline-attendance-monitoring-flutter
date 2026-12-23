@@ -3,8 +3,7 @@ import 'dart:async';
 import 'package:classmark/core/models/domain.dart';
 import 'package:classmark/core/providers.dart';
 import 'package:classmark/features/attendance/marking_screens.dart';
-import 'package:classmark/features/roster/roster_screens.dart'
-    show StudentAvatar;
+import 'package:classmark/core/widgets.dart' show StudentAvatar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -126,18 +125,22 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   }
 
   Widget _banner() {
+    final scheme = Theme.of(context).colorScheme;
     if (_errorMessage != null) {
-      return _bannerBox(
-        color: Colors.red.shade700,
-        child: Text(_errorMessage!,
-            style: const TextStyle(color: Colors.white)),
+      return _bannerCard(
+        color: scheme.errorContainer,
+        onColor: scheme.onErrorContainer,
+        icon: Icons.error_outline,
+        child: Text(_errorMessage!),
       );
     }
     final outcome = _outcome;
     if (outcome is MarkedOutcome) {
       final e = outcome.entry;
-      return _bannerBox(
+      return _bannerCard(
         color: Colors.green.shade700,
+        onColor: Colors.white,
+        icon: Icons.check_circle,
         child: Row(
           children: [
             StudentAvatar(student: outcome.student),
@@ -156,8 +159,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     }
     if (outcome is AlreadyMarkedOutcome) {
       final e = outcome.entry;
-      return _bannerBox(
+      return _bannerCard(
         color: Colors.amber.shade800,
+        onColor: Colors.white,
+        icon: Icons.info_outline,
         child: Text(
           'Already marked: ${outcome.student.fullName} at '
           '${DateFormat('HH:mm').format(e.markedAt)}',
@@ -166,16 +171,13 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       );
     }
     if (outcome is UnknownOutcome) {
-      return _bannerBox(
-        color: Colors.red.shade700,
+      return _bannerCard(
+        color: scheme.errorContainer,
+        onColor: scheme.onErrorContainer,
+        icon: Icons.error_outline,
         child: Row(
           children: [
-            Expanded(
-              child: Text(
-                'Unknown ID: ${outcome.rawValue}',
-                style: const TextStyle(color: Colors.white),
-              ),
-            ),
+            Expanded(child: Text('Unknown ID: ${outcome.rawValue}')),
             TextButton(
               onPressed: () => Navigator.push(
                 context,
@@ -186,26 +188,42 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                   ),
                 ),
               ),
-              child: const Text('Find manually',
-                  style: TextStyle(color: Colors.white)),
+              child: const Text('Find manually'),
             ),
           ],
         ),
       );
     }
-    return _bannerBox(
-      color: Colors.black54,
-      child: const Text('Point the camera at a student school ID',
-          style: TextStyle(color: Colors.white)),
+    return _bannerCard(
+      color: scheme.surfaceContainerHighest,
+      onColor: scheme.onSurfaceVariant,
+      icon: Icons.qr_code_scanner,
+      child: const Text('Point the camera at a student school ID'),
     );
   }
 
-  Widget _bannerBox({required Color color, required Widget child}) {
-    return Container(
-      width: double.infinity,
-      color: color,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: child,
+  Widget _bannerCard({
+    required Color color,
+    required Color onColor,
+    required IconData icon,
+    required Widget child,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Card(
+        margin: EdgeInsets.zero,
+        color: color,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, color: onColor),
+              const SizedBox(width: 10),
+              Expanded(child: child),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -255,7 +273,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
               if (studentsStream == null) {
                 return Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Text('Present $attended'),
+                  child: Chip(label: Text('Present $attended')),
                 );
               }
               return StreamBuilder<List<Student>>(
@@ -265,9 +283,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                       (studentsSnapshot.data ?? const <Student>[]).length;
                   return Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Text(
-                      'Present $attended/$total',
-                      style: Theme.of(context).textTheme.titleMedium,
+                    child: Chip(
+                      avatar: const Icon(Icons.check_circle_outline,
+                          size: 18),
+                      label: Text('Present $attended/$total'),
                     ),
                   );
                 },
