@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:classmark/core/models/domain.dart';
 import 'package:classmark/core/providers.dart';
+import 'package:classmark/core/widgets.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,28 +14,10 @@ import 'package:uuid/uuid.dart';
 
 import 'roster_repository.dart';
 
-String studentInitials(String fullName) {
-  final parts = fullName.trim().split(RegExp(r'\s+'))
-      .where((w) => w.isNotEmpty)
-      .toList();
-  if (parts.isEmpty) return '?';
-  if (parts.length == 1) return parts.first[0].toUpperCase();
-  return (parts.first[0] + parts.last[0]).toUpperCase();
-}
-
-class StudentAvatar extends StatelessWidget {
-  final Student student;
-  const StudentAvatar({super.key, required this.student});
-
-  @override
-  Widget build(BuildContext context) {
-    final path = student.photoPath;
-    if (path != null && path.isNotEmpty && File(path).existsSync()) {
-      return CircleAvatar(backgroundImage: FileImage(File(path)));
-    }
-    return CircleAvatar(child: Text(studentInitials(student.fullName)));
-  }
-}
+// StudentAvatar/studentInitials now live in core/widgets.dart; re-exported
+// here so existing imports (scan screen, marking screen) keep working.
+export 'package:classmark/core/widgets.dart'
+    show StudentAvatar, studentInitials;
 
 class ClassesScreen extends ConsumerStatefulWidget {
   const ClassesScreen({super.key});
@@ -47,12 +30,19 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
   // Cache the stream: creating a Drift watch stream in build() makes
   // StreamBuilder resubscribe on every emission and rebuild forever.
   late final Stream<List<SchoolClass>> _stream;
+  final Map<String, Stream<List<Student>>> _countStreams = {};
 
   @override
   void initState() {
     super.initState();
     _stream = ref.read(rosterRepositoryProvider).watchClasses();
   }
+
+  Stream<List<Student>> _countStream(String classId) =>
+      _countStreams.putIfAbsent(
+        classId,
+        () => ref.read(rosterRepositoryProvider).watchStudents(classId),
+      );
 
   Future<void> _createClassDialog(
       BuildContext context, WidgetRef ref) async {
@@ -110,48 +100,85 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Classes'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Settings and backup',
-            onPressed: () =>
-                Navigator.pushNamed(context, '/settings'),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Classes')),
       body: StreamBuilder<List<SchoolClass>>(
         stream: _stream,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          final classes = snapshot.data ??
-              const <SchoolClass>[];
+          final classes = snapshot.data ?? const <SchoolClass>[];
           if (classes.isEmpty) {
-            return const Center(
-                child: Text('No classes yet. Tap + to create one.'));
+            return EmptyState(
+              icon: Icons.school_outlined,
+              title: 'No classes yet',
+              message: 'Create a class, then add its students.',
+              actionLabel: 'Create class',
+              onAction: () => _createClassDialog(context, ref),
+            );
           }
-          return ListView.builder(
-            itemCount: classes.length,
-            itemBuilder: (context, i) {
-              final c = classes[i];
-              return ListTile(
-                title: Text(c.name),
-                subtitle: Text(c.schoolYear ?? ''),
-                trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline),
-                  tooltip: 'Delete class',
-                  onPressed: () => _deleteClass(context, ref, c),
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(
+                'Your classes',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                classes.length == 1
+                    ? '1 class'
+                    : '${classes.length} classes',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 16),
+              for (final c in classes)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor:
+                          Theme.of(context).colorScheme.primaryContainer,
+                      child: Icon(
+                        Icons.school_outlined,
+                        color:
+                            Theme.of(context).colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    title: Text(c.name),
+                    subtitle: StreamBuilder<List<Student>>(
+                      stream: _countStream(c.id),
+                      builder: (context, countSnapshot) {
+                        final count =
+                            (countSnapshot.data ?? const <Student>[]).length;
+                        final year = c.schoolYear ?? '';
+                        final countLabel =
+                            count == 1 ? '1 student' : '$count students';
+                        return Text(
+                            year.isEmpty ? countLabel : '$year · $countLabel');
+                      },
+                    ),
+                    trailing: PopupMenuButton<String>(
+                      onSelected: (value) {
+                        if (value == 'delete') {
+                          _deleteClass(context, ref, c);
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Text('Delete class'),
+                        ),
+                      ],
+                    ),
+                    onTap: () => Navigator.pushNamed(
+                      context,
+                      '/students',
+                      arguments: (c.id, c.name),
+                    ),
+                  ),
                 ),
-                onTap: () => Navigator.pushNamed(
-                  context,
-                  '/students',
-                  arguments: (c.id, c.name),
-                ),
-              );
-            },
+            ],
           );
         },
       ),
@@ -177,6 +204,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
   // See _ClassesScreenState: cache the watch stream in initState.
   late Stream<List<Student>> _stream;
   bool _showArchived = false;
+  String _query = '';
 
   @override
   void initState() {
@@ -309,49 +337,89 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
           ),
         ],
       ),
-      body: StreamBuilder<List<Student>>(
-        stream: _stream,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final students = snapshot.data ?? const <Student>[];
-          if (students.isEmpty) {
-            return const Center(
-                child: Text('No students yet. Tap + to add one.'));
-          }
-          return ListView.builder(
-            itemCount: students.length,
-            itemBuilder: (context, i) {
-              final s = students[i];
-              return ListTile(
-                leading: StudentAvatar(student: s),
-                title: Text(s.fullName),
-                subtitle: Text(s.schoolId),
-                trailing: s.isActive
-                    ? IconButton(
-                        icon: const Icon(Icons.archive_outlined),
-                        tooltip: 'Archive student',
-                        onPressed: () => _archive(s),
-                      )
-                    : IconButton(
-                        icon: const Icon(Icons.unarchive_outlined),
-                        tooltip: 'Unarchive student',
-                        onPressed: () => _unarchive(s),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: TextField(
+              decoration: const InputDecoration(
+                labelText: 'Search students',
+                prefixIcon: Icon(Icons.search),
+              ),
+              onChanged: (value) =>
+                  setState(() => _query = value.trim().toLowerCase()),
+            ),
+          ),
+          Expanded(
+            child: StreamBuilder<List<Student>>(
+              stream: _stream,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final all = snapshot.data ?? const <Student>[];
+                final students = _query.isEmpty
+                    ? all
+                    : all
+                        .where((s) =>
+                            s.fullName.toLowerCase().contains(_query) ||
+                            s.schoolId.toLowerCase().contains(_query))
+                        .toList();
+                if (students.isEmpty) {
+                  return EmptyState(
+                    icon: Icons.person_search_outlined,
+                    title: _query.isEmpty
+                        ? 'No students yet'
+                        : 'No students match',
+                    message: _query.isEmpty
+                        ? 'Tap + to add the first student.'
+                        : 'Try a different name or school ID.',
+                  );
+                }
+                return ListView.builder(
+                  itemCount: students.length,
+                  itemBuilder: (context, i) {
+                    final s = students[i];
+                    return ListTile(
+                      leading: StudentAvatar(student: s),
+                      title: Text(s.fullName),
+                      subtitle: Text(s.schoolId),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!s.isActive)
+                            const Chip(label: Text('Archived')),
+                          s.isActive
+                              ? IconButton(
+                                  icon:
+                                      const Icon(Icons.archive_outlined),
+                                  tooltip: 'Archive student',
+                                  onPressed: () => _archive(s),
+                                )
+                              : IconButton(
+                                  icon:
+                                      const Icon(Icons.unarchive_outlined),
+                                  tooltip: 'Unarchive student',
+                                  onPressed: () => _unarchive(s),
+                                ),
+                        ],
                       ),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => StudentFormScreen(
-                      classId: widget.classId,
-                      existing: s,
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => StudentFormScreen(
+                            classId: widget.classId,
+                            existing: s,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => Navigator.push(
@@ -486,24 +554,37 @@ class _StudentFormScreenState extends ConsumerState<StudentFormScreen> {
           ),
           const SizedBox(height: 8),
           Center(
-            child: TextButton.icon(
+            child: FilledButton.tonalIcon(
               onPressed: _pickPhoto,
               icon: const Icon(Icons.photo_camera_outlined),
               label: const Text('Choose photo'),
             ),
           ),
-          TextField(
-            controller: _nameCtrl,
-            decoration: const InputDecoration(labelText: 'Full name'),
-            textCapitalization: TextCapitalization.words,
-          ),
-          TextField(
-            controller: _idCtrl,
-            decoration: const InputDecoration(labelText: 'School ID'),
+          const SizedBox(height: 16),
+          SectionCard(
+            title: 'Details',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Full name'),
+                  textCapitalization: TextCapitalization.words,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _idCtrl,
+                  decoration: const InputDecoration(labelText: 'School ID'),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 24),
           FilledButton(
             onPressed: _saving ? null : _save,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
             child: Text(_saving ? 'Saving…' : 'Save'),
           ),
         ],
