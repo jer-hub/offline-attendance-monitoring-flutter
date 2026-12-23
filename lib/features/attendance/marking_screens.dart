@@ -156,12 +156,12 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedId,
-                      decoration: const InputDecoration(labelText: 'Class'),
-                      items: [
-                        for (final c in classes)
-                          DropdownMenuItem(value: c.id, child: Text(c.name)),
+                    AppSelectField<String>(
+                      value: selectedId,
+                      label: 'Class',
+                      prefixIcon: Icons.school_outlined,
+                      options: [
+                        for (final c in classes) (value: c.id, label: c.name),
                       ],
                       onChanged: (value) {
                         if (value == null) return;

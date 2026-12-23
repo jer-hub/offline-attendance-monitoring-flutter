@@ -189,12 +189,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedId,
-                    decoration: const InputDecoration(labelText: 'Class'),
-                    items: [
-                      for (final c in classes)
-                        DropdownMenuItem(value: c.id, child: Text(c.name)),
+                  AppSelectField<String>(
+                    value: selectedId,
+                    label: 'Class',
+                    prefixIcon: Icons.school_outlined,
+                    options: [
+                      for (final c in classes) (value: c.id, label: c.name),
                     ],
                     onChanged: (value) {
                       if (value == null) return;
@@ -319,18 +319,16 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
-                                    DropdownButtonFormField<String>(
-                                      initialValue: selected.id,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Session',
-                                      ),
-                                      items: [
+                                    AppSelectField<String>(
+                                      value: selected.id,
+                                      label: 'Session',
+                                      prefixIcon: Icons.event_outlined,
+                                      options: [
                                         for (final s in sessions)
-                                          DropdownMenuItem(
+                                          (
                                             value: s.id,
-                                            child: Text(
-                                              '${s.title} — ${DateFormat('d MMM yyyy').format(s.date)}',
-                                            ),
+                                            label:
+                                                '${s.title} — ${DateFormat('d MMM yyyy').format(s.date)}',
                                           ),
                                       ],
                                       onChanged: (value) {
