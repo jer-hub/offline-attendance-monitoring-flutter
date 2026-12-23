@@ -44,6 +44,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
+    // Switch to the Register tab (the redesign split reports into tabs).
+    await tester.tap(find.text('Register'));
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
     // The archived student's school ID appears as the register-row
     // subtitle only when past entries are included in the register.
     expect(find.text('S1'), findsWidgets);

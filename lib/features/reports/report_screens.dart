@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:classmark/core/models/domain.dart';
 import 'package:classmark/core/providers.dart';
+import 'package:classmark/core/widgets.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -137,27 +138,40 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Reports')),
-      body: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          StreamBuilder<List<SchoolClass>>(
-            stream: _classesStream,
-            builder: (context, snapshot) {
-              final classes = snapshot.data ?? const <SchoolClass>[];
-              if (classes.isEmpty) {
-                return const Text('Create a class first.');
-              }
-              final selectedId =
-                  classes.any((c) => c.id == _selectedClassId)
-                      ? _selectedClassId!
-                      : classes.first.id;
-              _selectedClassId = selectedId;
-              final monthlyFuture = _ensureMonthly(selectedId);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Reports'),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Monthly'),
+              Tab(text: 'Register'),
+            ],
+          ),
+        ),
+        body: Padding(
+          padding: const EdgeInsets.all(12),
+          child: StreamBuilder<List<SchoolClass>>(
+              stream: _classesStream,
+              builder: (context, snapshot) {
+                final classes = snapshot.data ?? const <SchoolClass>[];
+                if (classes.isEmpty) {
+                  return const EmptyState(
+                    icon: Icons.school_outlined,
+                    title: 'No classes yet',
+                    message: 'Create a class first.',
+                  );
+                }
+                final selectedId =
+                    classes.any((c) => c.id == _selectedClassId)
+                        ? _selectedClassId!
+                        : classes.first.id;
+                _selectedClassId = selectedId;
+                final monthlyFuture = _ensureMonthly(selectedId);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                   DropdownButtonFormField<String>(
                     initialValue: selectedId,
                     decoration: const InputDecoration(labelText: 'Class'),
@@ -175,70 +189,86 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                       });
                     },
                   ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          DateFormat('MMMM yyyy').format(_month),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.calendar_month_outlined),
-                        tooltip: 'Choose month',
-                        onPressed: () => _pickMonth(selectedId),
-                      ),
-                    ],
-                  ),
-                  FutureBuilder<List<StudentMonthlySummary>>(
-                    future: monthlyFuture,
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState ==
-                          ConnectionState.waiting) {
-                        return const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Center(child: CircularProgressIndicator()),
-                        );
-                      }
-                      final rows =
-                          snapshot.data ?? const <StudentMonthlySummary>[];
-                      if (rows.isEmpty) {
-                        return const Text('No students in this class yet.');
-                      }
-                      return Column(
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: TabBarView(
                         children: [
-                          for (final r in rows)
-                            ListTile(
-                              title: Text(r.student.fullName),
-                              subtitle: Text(
-                                '${r.present}P · ${r.late}L · '
-                                '${r.absent}A · ${r.halfDay}H · ${r.leave}Lv '
-                                '(${r.sessionsHeld} sessions)',
+                          ListView(
+                            children: [
+                              Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    DateFormat('MMMM yyyy').format(_month),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(
+                                      Icons.calendar_month_outlined),
+                                  tooltip: 'Choose month',
+                                  onPressed: () => _pickMonth(selectedId),
+                                ),
+                              ],
+                            ),
+                            FutureBuilder<List<StudentMonthlySummary>>(
+                      future: monthlyFuture,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Center(child: CircularProgressIndicator()),
+                          );
+                        }
+                        final rows =
+                            snapshot.data ?? const <StudentMonthlySummary>[];
+                        if (rows.isEmpty) {
+                          return const Text('No students in this class yet.');
+                        }
+                        final scheme = Theme.of(context).colorScheme;
+                        return Column(
+                          children: [
+                            for (final r in rows)
+                              ListTile(
+                                title: Text(r.student.fullName),
+                                subtitle: Text(
+                                  '${r.present}P · ${r.late}L · '
+                                  '${r.absent}A · ${r.halfDay}H · ${r.leave}Lv '
+                                  '(${r.sessionsHeld} sessions)',
+                                ),
+                                trailing: Chip(
+                                  label: Text(
+                                      '${r.attendancePercent.toStringAsFixed(1)}%'),
+                                  backgroundColor: scheme.primaryContainer,
+                                  side: BorderSide.none,
+                                ),
                               ),
-                              trailing: Text(
-                                '${r.attendancePercent.toStringAsFixed(1)}%',
-                                style: Theme.of(context).textTheme.titleSmall,
+                          ],
+                        );
+                      },
+                    ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: FilledButton.tonalIcon(
+                                onPressed: () =>
+                                    _exportMonthlyCsv(monthlyFuture),
+                                icon: const Icon(Icons.ios_share_outlined),
+                                label: const Text('Share monthly CSV'),
                               ),
                             ),
-                        ],
-                      );
-                    },
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton.tonalIcon(
-                      onPressed: () => _exportMonthlyCsv(monthlyFuture),
-                      icon: const Icon(Icons.ios_share_outlined),
-                      label: const Text('Share monthly CSV'),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Divider(),
-                  const SizedBox(height: 8),
-                  Text('Session register',
-                      style: Theme.of(context).textTheme.titleMedium),
-                  StreamBuilder<List<AttendanceSession>>(
+                              ],
+                            ),
+                            ],
+                          ),
+                          ListView(
+                            children: [
+                              StreamBuilder<List<AttendanceSession>>(
                     stream: _ensureSessions(selectedId),
                     builder: (context, sessionsSnapshot) {
                       final sessions =
@@ -306,13 +336,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                         ListTile(
                                           title: Text(s.fullName),
                                           subtitle: Text(s.schoolId),
-                                          trailing: Chip(
-                                            label:
-                                                Text(byStudent[s.id] == null
-                                                    ? 'Not marked'
-                                                    : byStudent[s.id]!
-                                                        .status
-                                                        .name),
+                                          trailing: StatusChip(
+                                            status: byStudent[s.id]?.status,
                                           ),
                                         ),
                                     ],
@@ -340,13 +365,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                           ),
                         ],
                       );
-                    },
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
+                              },
+                            ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+        ),
       ),
     );
   }
@@ -493,45 +523,59 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              TextField(
-                controller: _schoolCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'School name'),
-              ),
-              TextField(
-                controller: _prefixCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'School ID prefix to strip (optional)',
-                  hintText: 'e.g. ID-',
+              SectionCard(
+                title: 'School',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: _schoolCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'School name'),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _prefixCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'School ID prefix to strip (optional)',
+                        hintText: 'e.g. ID-',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: _save,
+                      child: const Text('Save settings'),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: _save,
-                child: const Text('Save settings'),
-              ),
-              const SizedBox(height: 32),
-              Text('Backup',
-                  style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 8),
-              const Text(
-                'Export one JSON file with all classes, students and '
-                'attendance. Restore replaces everything on this device. '
-                'Student photo paths point at files on this device and '
-                'may not exist after moving to another device (initials '
-                'are shown instead).',
-              ),
-              const SizedBox(height: 12),
-              FilledButton.tonalIcon(
-                onPressed: _exportBackup,
-                icon: const Icon(Icons.ios_share_outlined),
-                label: const Text('Export backup'),
-              ),
-              const SizedBox(height: 8),
-              FilledButton.tonalIcon(
-                onPressed: _restoreBackup,
-                icon: const Icon(Icons.restore_outlined),
-                label: const Text('Restore backup'),
+              const SizedBox(height: 16),
+              SectionCard(
+                title: 'Backup & restore',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Export one JSON file with all classes, students and '
+                      'attendance. Restore replaces everything on this device. '
+                      'Student photo paths point at files on this device and '
+                      'may not exist after moving to another device (initials '
+                      'are shown instead).',
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.tonalIcon(
+                      onPressed: _exportBackup,
+                      icon: const Icon(Icons.ios_share_outlined),
+                      label: const Text('Export backup'),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: _restoreBackup,
+                      icon: const Icon(Icons.restore_outlined),
+                      label: const Text('Restore backup'),
+                    ),
+                  ],
+                ),
               ),
             ],
           );
