@@ -131,3 +131,59 @@ class SectionCard extends StatelessWidget {
     );
   }
 }
+
+/// Restyled dropdown select: filled field (inherits the app's
+/// InputDecorationTheme), optional leading icon, rounded menu from the
+/// theme, 48dp rows with a checkmark on the selected option.
+class AppSelectField<T> extends StatelessWidget {
+  final T value;
+  final List<({T value, String label})> options;
+  final ValueChanged<T?>? onChanged;
+  final String? label;
+  final IconData? prefixIcon;
+
+  const AppSelectField({
+    super.key,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+    this.label,
+    this.prefixIcon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return DropdownButtonFormField<T>(
+      initialValue: value,
+      isExpanded: true,
+      icon: const Icon(Icons.expand_more),
+      menuMaxHeight: 320,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: prefixIcon == null ? null : Icon(prefixIcon),
+      ),
+      items: [
+        for (final option in options)
+          DropdownMenuItem<T>(
+            value: option.value,
+            child: Row(
+              children: [
+                if (option.value == value)
+                  const Icon(Icons.check, size: 20)
+                else
+                  const SizedBox(width: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    option.label,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      onChanged: onChanged,
+    );
+  }
+}

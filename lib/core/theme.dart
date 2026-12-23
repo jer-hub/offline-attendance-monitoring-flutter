@@ -35,6 +35,17 @@ ThemeData _buildTheme(Brightness brightness) {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     ),
+    dropdownMenuTheme: DropdownMenuThemeData(
+      menuStyle: MenuStyle(
+        shape: const WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(12)),
+          ),
+        ),
+        backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerLow),
+        elevation: const WidgetStatePropertyAll(2),
+      ),
+    ),
   );
 }
 
