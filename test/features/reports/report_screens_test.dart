@@ -55,6 +55,14 @@ void main() {
     // subtitle only when past entries are included in the register.
     expect(find.text('S1'), findsWidgets);
 
+    // Back to Monthly: the class picker and monthly view still render.
+    await tester.tap(find.text('Monthly'));
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Share monthly CSV'), findsOneWidget);
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 10));
   });

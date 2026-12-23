@@ -492,10 +492,7 @@ class _MarkingBodyState extends ConsumerState<_MarkingBody> {
           ),
           TextButton(
             onPressed: _toggleClose,
-            child: Text(
-              closed ? 'Reopen' : 'Close',
-              style: const TextStyle(color: Colors.white),
-            ),
+            child: Text(closed ? 'Reopen' : 'Close'),
           ),
         ],
       ),

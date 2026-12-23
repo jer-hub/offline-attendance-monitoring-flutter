@@ -43,14 +43,25 @@ ThemeData buildDarkTheme() => _buildTheme(Brightness.dark);
 
 /// Single source for per-status colours, shared by chips, sheets, and
 /// banners so every screen reads the same way in light and dark themes.
+///
+/// Colours are brightness-aware so status text keeps ≥4.5:1 contrast on
+/// its 18%-tint chip background in both schemes (pinned by
+/// test/core/status_contrast_test.dart). The null (unmarked) foreground
+/// is `onSurfaceVariant` — never the near-invisible `outlineVariant`.
 Color statusColor(BuildContext context, AttendanceStatus? status) {
-  final scheme = Theme.of(context).colorScheme;
+  final theme = Theme.of(context);
+  final scheme = theme.colorScheme;
+  final dark = theme.brightness == Brightness.dark;
   return switch (status) {
-    AttendanceStatus.present => Colors.green.shade700,
-    AttendanceStatus.late => Colors.amber.shade800,
+    AttendanceStatus.present =>
+      dark ? Colors.green.shade200 : Colors.green.shade900,
+    AttendanceStatus.late =>
+      dark ? Colors.amber.shade200 : Colors.brown.shade700,
     AttendanceStatus.absent => scheme.error,
-    AttendanceStatus.halfDay => Colors.blueGrey.shade600,
-    AttendanceStatus.leave => Colors.purple.shade600,
-    null => scheme.outlineVariant,
+    AttendanceStatus.halfDay =>
+      dark ? Colors.blueGrey.shade100 : Colors.blueGrey.shade900,
+    AttendanceStatus.leave =>
+      dark ? Colors.purple.shade200 : Colors.purple.shade900,
+    null => scheme.onSurfaceVariant,
   };
 }
