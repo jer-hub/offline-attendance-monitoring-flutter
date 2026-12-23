@@ -1,3 +1,5 @@
+import 'package:classmark/core/main_shell.dart';
+import 'package:classmark/core/theme.dart';
 import 'package:classmark/features/attendance/marking_screens.dart';
 import 'package:classmark/features/reports/report_screens.dart';
 import 'package:classmark/features/roster/roster_screens.dart';
@@ -11,8 +13,10 @@ class ClassMarkApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp(
       title: 'ClassMark',
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: const ClassesScreen(),
+      theme: buildLightTheme(),
+      darkTheme: buildDarkTheme(),
+      themeMode: ThemeMode.system,
+      home: const MainShell(),
       onGenerateRoute: (settings) {
         if (settings.name == '/settings') {
           return MaterialPageRoute(
