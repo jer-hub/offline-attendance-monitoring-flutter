@@ -133,8 +133,12 @@ class SectionCard extends StatelessWidget {
 }
 
 /// Restyled dropdown select: filled field (inherits the app's
-/// InputDecorationTheme), optional leading icon, rounded menu from the
-/// theme, 48dp rows with a checkmark on the selected option.
+/// InputDecorationTheme), optional leading icon, rounded
+/// surfaceContainerLow menu, 48dp rows with a checkmark on the selected
+/// menu row (the closed field itself shows plain text).
+///
+/// Precondition: [value] must match exactly one option's value (all
+/// current call sites derive it from the live list).
 class AppSelectField<T> extends StatelessWidget {
   final T value;
   final List<({T value, String label})> options;
@@ -153,11 +157,19 @@ class AppSelectField<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // NOTE: DropdownButtonFormField's popup does NOT read
+    // DropdownMenuTheme (that's for the newer DropdownMenu widget), so
+    // the popup styling must be passed explicitly here.
+    final scheme = Theme.of(context).colorScheme;
     return DropdownButtonFormField<T>(
       initialValue: value,
       isExpanded: true,
       icon: const Icon(Icons.expand_more),
       menuMaxHeight: 320,
+      itemHeight: 48,
+      dropdownColor: scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(12),
+      elevation: 2,
       decoration: InputDecoration(
         labelText: label,
         prefixIcon: prefixIcon == null ? null : Icon(prefixIcon),
@@ -182,6 +194,11 @@ class AppSelectField<T> extends StatelessWidget {
               ],
             ),
           ),
+      ],
+      // Closed field shows plain ellipsised text (no check icon).
+      selectedItemBuilder: (context) => [
+        for (final option in options)
+          Text(option.label, overflow: TextOverflow.ellipsis),
       ],
       onChanged: onChanged,
     );
